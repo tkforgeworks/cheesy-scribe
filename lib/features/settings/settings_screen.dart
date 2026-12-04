@@ -40,6 +40,25 @@ class SettingsScreen extends ConsumerWidget {
   static const shareTitle = 'Share Cheesy Scribe';
   static const shareSubtitle = 'Send a friend the link.';
 
+  /// Shown when Android can't open the share sheet (CHEESE-83).
+  static const shareFailedMessage =
+      "Couldn't open the share menu. Try again in a moment.";
+
+  /// Awaited, so a share sheet that fails to open says so instead of
+  /// failing silently (CHEESE-83).
+  Future<void> _share(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(shareAppProvider)(
+        shareAppMessage,
+        subject: 'Cheesy Scribe',
+      );
+    } catch (e) {
+      debugPrint('Share: could not open the share sheet: $e');
+      messenger.showSnackBar(const SnackBar(content: Text(shareFailedMessage)));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings =
@@ -180,10 +199,7 @@ class SettingsScreen extends ConsumerWidget {
                 title: const Text(shareTitle),
                 subtitle: const Text(shareSubtitle),
                 trailing: chevron,
-                onTap: () => ref.read(shareAppProvider)(
-                  shareAppMessage,
-                  subject: 'Cheesy Scribe',
-                ),
+                onTap: () => _share(context, ref),
               ),
               ListTile(
                 title: const Text('Version'),
