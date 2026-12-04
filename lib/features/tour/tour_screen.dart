@@ -71,12 +71,25 @@ class _TourScreenState extends ConsumerState<TourScreen> {
     curve: Curves.easeOutCubic,
   );
 
+  /// Set while the seen version is being stored; every way out is ignored
+  /// until then, so a second tap can't pop twice.
+  bool _closing = false;
+
   /// Finishing and skipping are the same as far as the phone is
-  /// concerned: this version has been seen.
-  void _close({bool writeNote = false}) {
-    ref
-        .read(settingsRepositoryProvider)
-        .update((s) => s.copyWith(tourVersion: TourScreen.version));
+  /// concerned: this version has been seen. The tour closes once that is
+  /// stored, and closes anyway if storing it fails: it then shows again
+  /// on the next launch, which beats a tour that won't go away (CHEESE-83).
+  Future<void> _close({bool writeNote = false}) async {
+    if (_closing) return;
+    _closing = true;
+    try {
+      await ref
+          .read(settingsRepositoryProvider)
+          .update((s) => s.copyWith(tourVersion: TourScreen.version));
+    } catch (e) {
+      debugPrint('Tour: could not store the seen version: $e');
+    }
+    if (!mounted) return;
     final router = GoRouter.of(context);
     router.pop();
     if (writeNote) router.push('/notes/new');
@@ -94,7 +107,7 @@ class _TourScreenState extends ConsumerState<TourScreen> {
       canPop: false,
       // System back steps back a slide; on the first one it leaves.
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        if (didPop || _closing) return;
         if (_page > 0) {
           _go(_page - 1);
         } else {

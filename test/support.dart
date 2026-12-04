@@ -57,6 +57,8 @@ const testDevice = FeedbackDevice(
 /// package info reports (the tour renders pass the release they show).
 /// [tourSeen] marks the first-use tour as done so it doesn't cover the
 /// screen under test; pass false to see it open on launch (CHEESE-49).
+/// [settingsRepository] replaces the app's settings repository (a slow or
+/// failing one, CHEESE-83); seeding above still uses the real one.
 /// Returns the database so tests can seed or inspect it.
 Future<AppDatabase> pumpApp(
   WidgetTester tester, {
@@ -72,6 +74,7 @@ Future<AppDatabase> pumpApp(
   bool backup = true,
   String version = '0.1.0',
   bool tourSeen = true,
+  SettingsRepository Function(AppDatabase db)? settingsRepository,
 }) async {
   final database = db ?? openTestDatabase();
   final library = LibraryRepository();
@@ -108,6 +111,10 @@ Future<AppDatabase> pumpApp(
       overrides: [
         appDatabaseProvider.overrideWithValue(database),
         libraryRepositoryProvider.overrideWithValue(library),
+        if (settingsRepository != null)
+          settingsRepositoryProvider.overrideWithValue(
+            settingsRepository(database),
+          ),
         feedbackHttpClientProvider.overrideWithValue(
           feedbackHttp ??
               MockClient((request) async {

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cheesy_scribe/data/db/app_database.dart';
+import 'package:cheesy_scribe/data/models/models.dart';
 import 'package:cheesy_scribe/data/repositories/settings_repository.dart';
 import 'package:cheesy_scribe/features/settings/settings_screen.dart';
 import 'package:cheesy_scribe/features/tour/tour_highlights.dart';
@@ -26,6 +28,34 @@ Finder get tour => find.byType(TourScreen);
 Future<void> next(WidgetTester tester) async {
   await tester.tap(find.byKey(TourScreen.nextKey));
   await tester.pumpAndSettle();
+}
+
+/// Holds every update until [gate] opens, then writes it.
+class SlowSettings extends SettingsRepository {
+  SlowSettings(super.db);
+
+  final gate = Completer<void>();
+  var updates = 0;
+
+  @override
+  Future<void> update(AppSettings Function(AppSettings) change) async {
+    updates++;
+    await gate.future;
+    await super.update(change);
+  }
+}
+
+/// A phone whose settings can't be written.
+class FailingSettings extends SettingsRepository {
+  FailingSettings(super.db);
+
+  var updates = 0;
+
+  @override
+  Future<void> update(AppSettings Function(AppSettings) change) async {
+    updates++;
+    throw StateError('disk full');
+  }
 }
 
 void main() {
@@ -153,6 +183,82 @@ void main() {
     await tester.tap(find.byKey(TourScreen.skipKey));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
+  });
+
+  testApp('closing waits for the save and ignores a second close', (
+    tester,
+  ) async {
+    phone(tester);
+    late SlowSettings slow;
+    final db = await pumpApp(
+      tester,
+      tourSeen: false,
+      settingsRepository: (db) => slow = SlowSettings(db),
+    );
+    await tester.tap(find.byKey(TourScreen.skipKey));
+    await tester.pump();
+    // Still saving: the tour stays, and further closes do nothing.
+    expect(tour, findsOneWidget);
+    await tester.tap(find.byKey(TourScreen.skipKey));
+    await systemBack(tester);
+    await tester.pump();
+    expect(tour, findsOneWidget);
+    expect(slow.updates, 1);
+
+    slow.gate.complete();
+    await tester.pumpAndSettle();
+    expect(tour, findsNothing);
+    expect(find.text('Your tastings'), findsOneWidget);
+    expect(await storedTourVersion(tester, db), TourScreen.version);
+  });
+
+  testApp('Write my first note waits for the save too', (tester) async {
+    phone(tester);
+    late SlowSettings slow;
+    await pumpApp(
+      tester,
+      tourSeen: false,
+      settingsRepository: (db) => slow = SlowSettings(db),
+    );
+    for (var i = 1; i < tourSlides.length; i++) {
+      await next(tester);
+    }
+    await tester.tap(find.byKey(TourScreen.nextKey));
+    await tester.pump();
+    // Nothing opens until the save is done.
+    expect(find.widgetWithText(AppBar, 'New tasting note'), findsNothing);
+    await tester.tap(find.byKey(TourScreen.nextKey));
+    await tester.pump();
+    expect(tour, findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'New tasting note'), findsNothing);
+    expect(slow.updates, 1);
+
+    slow.gate.complete();
+    await tester.pumpAndSettle();
+    expect(tour, findsNothing);
+    // One form, over the journal: the second tap pushed nothing.
+    expect(find.widgetWithText(AppBar, 'New tasting note'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your tastings'), findsOneWidget);
+  });
+
+  testApp('a failed save still closes the tour', (tester) async {
+    phone(tester);
+    late FailingSettings failing;
+    final db = await pumpApp(
+      tester,
+      tourSeen: false,
+      settingsRepository: (db) => failing = FailingSettings(db),
+    );
+    await tester.tap(find.byKey(TourScreen.skipKey));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(failing.updates, 1);
+    expect(tour, findsNothing);
+    expect(find.text('Your tastings'), findsOneWidget);
+    // Not stored, so the next launch shows it again.
+    expect(await storedTourVersion(tester, db), 0);
   });
 
   group('pictures', () {
