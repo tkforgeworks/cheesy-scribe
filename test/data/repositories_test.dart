@@ -427,6 +427,22 @@ void main() {
       expect(after.tourVersion, 1);
       expect(after.themeMode, ThemeMode.light);
     });
+
+    test('overlapping updates both land (CHEESE-83)', () async {
+      final repo = SettingsRepository(openTestDatabase());
+      final since = DateTime(2025, 3, 14);
+      // Started together, as the tour closing and a sync stamping
+      // memberSince can be: neither may overwrite the other.
+      await Future.wait([
+        repo.update((s) => s.copyWith(tourVersion: 2)),
+        repo.update((s) => s.copyWith(memberSince: since)),
+        repo.update((s) => s.copyWith(displayName: 'Tim')),
+      ]);
+      final after = await repo.load();
+      expect(after.tourVersion, 2);
+      expect(after.memberSince, since);
+      expect(after.displayName, 'Tim');
+    });
   });
 
   group('RecentSearchesRepository', () {
