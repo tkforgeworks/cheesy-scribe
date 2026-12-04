@@ -117,7 +117,10 @@ Layout so far:
   `applyRemoteDeletions(ids)` (no tombstone), `tombstones()`,
   `clearTombstones(ids)`), `SyncMetaRepository` (`get/set/watch/clear`;
   `set(key, null)` removes), `SettingsRepository` (`watch/load/save/
-  update`), `RecentSearchesRepository` (cap 10). Domain types in, domain
+  update`; `update` reads, changes and writes in one transaction, so
+  overlapping writers such as the tour, sync's memberSince and the
+  display name never drop each other's change, CHEESE-83),
+  `RecentSearchesRepository` (cap 10). Domain types in, domain
   types out; drift row classes (`NoteRow` etc.) never leave `lib/data`.
 - `lib/data/repositories/library_repository.dart` + `assets/data/
   cheese_styles.json` — the bundled read-only library (27 styles, curated
@@ -508,7 +511,9 @@ Layout so far:
   `FakeForgeAccounts` / `FakeForgeEntriesRepository<TastingNote>`, fresh
   signed-out ones by default, and `backup: false` for a build with no
   backend; a pre-signed-in test should use `FakeForgeAuth(initial:)` with
-  event `initial`, since a `signedIn` event triggers the attach offer) and
+  event `initial`, since a `signedIn` event triggers the attach offer;
+  `settingsRepository:` swaps in a slow or failing `SettingsRepository`
+  subclass, CHEESE-83) and
   **`testApp()`**, which must replace `testWidgets` for
   any test that calls `pumpApp`: it unmounts the tree and pumps 1 ms so
   drift's stream-cancel timer fires before flutter_test's pending-timer
@@ -1049,3 +1054,14 @@ Decided 2026-09-05 during CHEESE-1; reasoning in `docs/CHEESE-1-decomposition.md
   a revised tour once more. Replay from Settings. The empty journal lost
   its duplicate button and the CTA reads "New tasting note" everywhere
   (criteria 7 and 8 added to the ticket).
+- 2026-11-02: `v0.4.0-rc.1` cut (CHEESE-49, 71, 72, 82; GitHub prerelease
+  and Play internal). A Codex review of v0.3.0..rc.1 produced CHEESE-83;
+  CHEESE-84 bundles Dependabot (85, 86 filed later in 0.4.0). Tim closed
+  49, 71, 72 and 82 on 2026-12-03.
+- 2026-12-04: CHEESE-83: settings updates are transactional, closing the
+  tour awaits its save (repeat closes ignored; a failed save still
+  closes, so the tour comes back next launch), and a Share that fails to
+  open shows `SettingsScreen.shareFailedMessage` (Tim's copy). The
+  `account-sign-out-unsynced` render scene fails on `v0.4.0/main` as well
+  (its Sign out button falls outside the viewport); the other 174 PNGs
+  were compared.
