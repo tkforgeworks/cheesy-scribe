@@ -46,7 +46,16 @@ class SyncService {
          profile == null || (settings != null && searches != null),
          'profile sync needs the settings and recent-searches repositories',
        ),
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now {
+    _dirtySub = notes.watchDirty().listen((dirty) {
+      _dirtyCount = dirty.length;
+      _updatePending();
+    });
+    _tombstoneSub = notes.watchTombstoneCount().listen((count) {
+      _tombstoneCount = count;
+      _updatePending();
+    });
+  }
 
   /// Scoped to the signed-in account.
   final NotesRepository notes;
@@ -82,6 +91,10 @@ class SyncService {
   final _controller = StreamController<SyncStatus>.broadcast();
   SyncStatus _status = const SyncStatus(phase: SyncPhase.idle);
   Future<SyncStatus>? _inFlight;
+  late final StreamSubscription<List<TastingNote>> _dirtySub;
+  late final StreamSubscription<int> _tombstoneSub;
+  int? _dirtyCount;
+  int? _tombstoneCount;
 
   /// The state right now.
   SyncStatus get status => _status;
@@ -102,7 +115,7 @@ class SyncService {
         phase: error == null ? SyncPhase.idle : SyncPhase.error,
         lastSyncAt: stored == null ? null : DateTime.parse(stored).toUtc(),
         message: error,
-        pending: (await notes.dirtyNotes()).length,
+        pending: await _readPending(),
       ),
     );
   }
@@ -121,7 +134,8 @@ class SyncService {
 
   Future<SyncStatus> _run() async {
     final dirty = await notes.dirtyNotes();
-    _set(_status.copyWith(phase: SyncPhase.syncing, pending: dirty.length));
+    final pendingAtStart = dirty.length + (await notes.tombstones()).length;
+    _set(_status.copyWith(phase: SyncPhase.syncing, pending: pendingAtStart));
 
     // 0. Is the account still there? Row-level security would hide the
     //    data of a flagged account anyway, but silently: an empty key
@@ -139,7 +153,6 @@ class SyncService {
                 message: value == null
                     ? 'account purged'
                     : 'deletion requested',
-                pending: dirty.length,
               ),
             );
             return _status;
@@ -267,7 +280,7 @@ class SyncService {
       await meta.set(lastSyncKey, highWater.toIso8601String());
     }
     await meta.set(lastErrorKey, null);
-    final pending = (await notes.dirtyNotes()).length;
+    final pending = await _readPending();
     _set(
       SyncStatus(
         phase: SyncPhase.idle,
@@ -350,9 +363,20 @@ class SyncService {
       _ => SyncPhase.error,
     };
     if (phase == SyncPhase.error) await meta.set(lastErrorKey, message);
-    final pending = (await notes.dirtyNotes()).length;
+    final pending = await _readPending();
     _set(_status.copyWith(phase: phase, message: message, pending: pending));
     return _status;
+  }
+
+  Future<int> _readPending() async =>
+      (await notes.dirtyNotes()).length + (await notes.tombstones()).length;
+
+  void _updatePending() {
+    final dirty = _dirtyCount;
+    final tombstones = _tombstoneCount;
+    if (dirty == null || tombstones == null) return;
+    final pending = dirty + tombstones;
+    if (pending != _status.pending) _set(_status.copyWith(pending: pending));
   }
 
   void _set(SyncStatus status) {
@@ -360,5 +384,11 @@ class SyncService {
     if (!_controller.isClosed) _controller.add(status);
   }
 
-  Future<void> dispose() => _controller.close();
+  Future<void> dispose() async {
+    await Future.wait([
+      _dirtySub.cancel(),
+      _tombstoneSub.cancel(),
+      _controller.close(),
+    ]);
+  }
 }

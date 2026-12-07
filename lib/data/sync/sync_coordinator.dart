@@ -48,6 +48,7 @@ class SyncCoordinator with WidgetsBindingObserver {
   Duration _backoff = Duration.zero;
   bool _disposed = false;
   bool _offline = false;
+  SyncPhase? _lastPhase;
 
   /// Loads the stored status, then runs the first sync.
   Future<void> start() async {
@@ -69,8 +70,13 @@ class SyncCoordinator with WidgetsBindingObserver {
     _debounceTimer = Timer(debounce, () => unawaited(service.sync()));
   }
 
+  /// Reacts to phase changes only: the service also emits when just the
+  /// live pending count moves (CHEESE-87), and treating that as a fresh
+  /// result would double the error backoff on every edit. Every attempt
+  /// passes through `syncing`, so two failures in a row still register.
   void _onStatus(SyncStatus status) {
-    if (_disposed) return;
+    if (_disposed || status.phase == _lastPhase) return;
+    _lastPhase = status.phase;
     switch (status.phase) {
       case SyncPhase.idle:
         _offline = false;

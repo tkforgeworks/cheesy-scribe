@@ -86,7 +86,7 @@ class BackupStatusRow extends ConsumerWidget {
     };
     final lines = [
       hint,
-      if (status.phase != SyncPhase.idle && status.pending > 0)
+      if (status.phase != SyncPhase.syncing && status.pending > 0)
         pendingLine(status.pending),
     ];
 

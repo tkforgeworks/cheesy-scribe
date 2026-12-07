@@ -137,6 +137,55 @@ void main() {
     expect(remote.rows.containsKey('debounced'), isTrue);
   });
 
+  testApp('pending count follows local edits and deletions while offline', (
+    tester,
+  ) async {
+    final auth = FakeForgeAuth(initial: signedIn);
+    addTearDown(auth.dispose);
+    final remote = FakeForgeEntriesRepository<TastingNote>(auth);
+    final db = openTestDatabase();
+    final mine = NotesRepository(db, owner: 'tim');
+    await onDb(tester, () => mine.save(note('synced')));
+    await pumpApp(tester, at: '/settings', db: db, auth: auth, remote: remote);
+    expect(remote.rows.keys, ['synced']);
+
+    await onDb(tester, () => mine.save(note('n1')));
+    await tester.pumpAndSettle();
+    expect(find.text(BackupStatusRow.changesWaiting), findsOneWidget);
+    expect(find.textContaining(BackupStatusRow.pendingLine(1)), findsOneWidget);
+
+    remote.nextError = ForgeDataError.network;
+    await tester.tap(find.byKey(BackupStatusRow.syncNowKey));
+    await tester.pumpAndSettle();
+    expect(find.text(BackupStatusRow.offline), findsOneWidget);
+    final calls = remote.calls.length;
+
+    await onDb(
+      tester,
+      () => mine.save(note('n1').copyWith(cheeseName: 'Edit')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining(BackupStatusRow.pendingLine(1)), findsOneWidget);
+
+    await onDb(tester, () => mine.save(note('n2')));
+    await onDb(tester, () => mine.save(note('n3')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(BackupStatusRow.pendingLine(3)), findsOneWidget);
+
+    await onDb(tester, () => mine.delete('synced'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.textContaining(BackupStatusRow.pendingLine(4)), findsOneWidget);
+    expect(find.text(BackupStatusRow.offline), findsOneWidget);
+    expect(remote.calls, hasLength(calls));
+
+    await tester.tap(find.byKey(BackupStatusRow.syncNowKey));
+    await tester.pumpAndSettle();
+    expect(find.text(BackupStatusRow.upToDate), findsOneWidget);
+    expect(find.textContaining(BackupStatusRow.pendingLine(4)), findsNothing);
+    expect(remote.rows['synced']?.isDeleted, isTrue);
+  });
+
   testApp('offline and error states use plain copy, never the raw message', (
     tester,
   ) async {

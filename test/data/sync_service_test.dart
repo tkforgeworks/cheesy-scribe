@@ -7,6 +7,7 @@ import 'package:cheesy_scribe/data/repositories/recent_searches_repository.dart'
 import 'package:cheesy_scribe/data/repositories/settings_repository.dart';
 import 'package:cheesy_scribe/data/repositories/sync_meta_repository.dart';
 import 'package:cheesy_scribe/data/sync/profile_payload.dart';
+import 'package:cheesy_scribe/data/sync/sync_coordinator.dart';
 import 'package:cheesy_scribe/data/sync/sync_payload.dart';
 import 'package:cheesy_scribe/data/sync/sync_service.dart';
 import 'package:cheesy_scribe/data/sync/sync_status.dart';
@@ -428,6 +429,34 @@ void main() {
     expect(await a.meta.get(SyncService.lastErrorKey), isNull);
     expect(remote.rows.keys, ['1']);
   });
+
+  test(
+    'a pending-count change after an error leaves the backoff alone',
+    () async {
+      final coordinator = SyncCoordinator(
+        service: a.service,
+        notes: a.notes,
+        debounce: const Duration(hours: 1),
+        binding: TestWidgetsFlutterBinding.ensureInitialized(),
+      );
+      addTearDown(coordinator.dispose);
+      remote.nextError = ForgeDataError.invalid;
+      expect((await coordinator.syncNow()).phase, SyncPhase.error);
+      await pumpEventQueue();
+      expect(coordinator.backoff, const Duration(seconds: 30));
+      // An edit moves only the live count; the phase stays error.
+      await a.notes.save(note('1', 'One'));
+      await pumpEventQueue();
+      expect(a.service.status.phase, SyncPhase.error);
+      expect(a.service.status.pending, 1);
+      expect(coordinator.backoff, const Duration(seconds: 30));
+      // A second failed attempt (through syncing) still doubles it.
+      remote.nextError = ForgeDataError.invalid;
+      expect((await coordinator.syncNow()).phase, SyncPhase.error);
+      await pumpEventQueue();
+      expect(coordinator.backoff, const Duration(minutes: 1));
+    },
+  );
 
   test('concurrent sync calls share one run', () async {
     await a.notes.save(note('1', 'One'));

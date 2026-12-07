@@ -41,7 +41,8 @@ class SyncStatus {
   /// shows its own copy per phase).
   final String? message;
 
-  /// Local changes waiting to be pushed at the time of the last update.
+  /// Dirty notes plus pending deletions. Repeated saves to the same note
+  /// count as one dirty note.
   final int pending;
 
   SyncStatus copyWith({
