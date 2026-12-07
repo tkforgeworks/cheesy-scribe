@@ -1,6 +1,6 @@
 # Orchestrator ledger: cheesy-scribe (+ TKForgeWorks_website)
 
-Last updated: 2026-12-06 23:00 by session 2026-12-06. 0.4.0 close-out: CHEESE-85 merged (#86); CHEESE-87/88 committed on v0.4.0/CHEESE-88-offline-sync, PR next.
+Last updated: 2026-12-07 by the 1.0 session. CHEESE-52 (with org TKFW-118) reviewed; forge-core FC-14/FC-15 and forge-ui FU-7 merged (their logs are in those repos).
 Tracker mode: off
 
 ## Active
@@ -20,6 +20,7 @@ Tracker mode: off
 | T-001 | CHEESE-71 Share row in Settings | T2 sonnet | accepted | 0 | share_plus 13.3.1, share_app.dart, row at top of ABOUT, pumpApp(share:), 1 test. Main thread: format + analyze clean, 193/193 tests, renders 162/168 identical with the 6 Settings scenes the only change. Uncommitted on v0.4.0/CHEESE-71-share-row. |
 | T-002 | TKFW-88 share page /apps/cheesy-scribe/ | T3 opus | accepted | 1 delta (Tim's decisions, not a defect) | Page, client chooser, sitemap, OG tags, then the delta: project page content/projects/cheesy-scribe.md, build-time icon fetch (scripts/fetch-app-icons.mjs as prebuild, gitignored output, README), icon beside the h1, unconditional project link. Main thread rebuilt from a clean icon state: lint/typecheck/build clean, fetch line printed, project page and link present. Uncommitted in the main website checkout. |
 | T-003 | TKFW-89 relay `screen` field | T1 haiku | accepted | 0 | Diff matches the brief line for line; lint + typecheck re-run clean by the main thread. Uncommitted in the website-89 worktree. |
+| T-101 | CHEESE-52 + org TKFW-118: PLAY_STABLE_TRACK + promote.yml | T3 herdr claude (Opus 5.5, cwd ~/projects/.github, --add-dir cheesy-scribe) | accepted | 0 | release.yml track expression checked for RC / stable set / stable unset; promote.yml caller; actionlint clean; brief copied to briefs/CHEESE-52.md, report in the org repo's reports/TKFW-118.md |
 
 ## Notes
 
