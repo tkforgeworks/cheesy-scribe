@@ -3,9 +3,9 @@
 ## What this is
 
 Cheese-tasting notes app modeled on the 33Books tasting notebook: track,
-record, and look back at cheeses tasted. **v0.3.0 is released** (2026-10-19;
-v0.2.0 on 2026-10-16; v0.1.0 on 2026-10-12; GitHub release + Play internal
-testing). The original plan is
+record, and look back at cheeses tasted. **v0.4.0 is released** (2026-12-07;
+v0.3.0 on 2026-10-19; v0.2.0 on 2026-10-16; v0.1.0 on 2026-10-12; GitHub
+release + Play internal testing). The original plan is
 `docs/CHEESE-1-decomposition.md` (inventory of the design handoff, decisions,
 architecture, and the ticket list mirrored in Jira epics CHEESE-3..12). The
 design handoff itself lives in `docs/design_handoff_cheesy_scribe/`
@@ -660,13 +660,13 @@ else refers to it).
 
 - Branching (`tkforgeworks/.github/docs/branching-and-release.md`): `main` is
   the released state; work accumulates on the current release branch
-  `vX.Y.Z/main` (currently **`v0.4.0/main`**, cut from `main` after the
-  v0.3.0 release PR, #72); topic branches PR **into the release branch**,
+  `vX.Y.Z/main` (currently **`v1.0.0/main`**, cut from `main` after the
+  v0.4.0 release PR, #88, CHEESE-90); topic branches PR **into the release branch**,
   never into `main`; the release branch reaches `main` via a release PR.
   The release branch does not start on the new version: the first
   `bump-version.sh rc` takes it from the branch name.
-- Branch names: `v0.4.0/CHEESE-N-short-topic`, cut from and PR'd into
-  `v0.4.0/main`. GitHub deletes the remote branch when its PR merges (repo
+- Branch names: `v1.0.0/CHEESE-N-short-topic`, cut from and PR'd into
+  `v1.0.0/main`. GitHub deletes the remote branch when its PR merges (repo
   setting `delete_branch_on_merge`, on since 2026-10-12; it is a repository
   setting, not a ruleset rule). A branch whose PR was closed unmerged is
   still deleted by hand, as is the local copy. The exception is a release
@@ -1104,3 +1104,16 @@ Decided 2026-09-05 during CHEESE-1; reasoning in `docs/CHEESE-1-decomposition.md
   (CHEESE-81); offline-sync fixes CHEESE-87/88 joined 0.4.0; CHEESE-85
   renders the store screenshots for CHEESE-70; CHEESE-69's listing text
   drafted for Tim; then rc.4, device pass, final.
+- 2026-12-06/07: CHEESE-85 (store screenshots, PR #86) and CHEESE-87/88
+  (offline sync: 20 s per-call timeout to Offline, no auto-retry offline,
+  live pending count; PR #87) merged; `v0.4.0-rc.4` (run 47745359538)
+  passed Tim's check. **v0.4.0 released**: `bump-version.sh final` →
+  `0.4.0+32` (`ddd3f90`), release PR #88 merged into `main` (`16ab50f`),
+  run 47748966526 (GitHub release with APK + AAB, Play internal upload,
+  Discord post). CHEESE-90: `v1.0.0/main` cut from `main`, Dependabot
+  retargeted to it (PR #89 straight into `main`, `bd6fe9b`, then
+  fast-forwarded into `v1.0.0/main`), and `v0.4.0/main` deleted with the
+  ruleset runbook. Console items left to Tim: CHEESE-81 (0.3.0 → closed
+  track), CHEESE-69 (listing text posted on the ticket), CHEESE-70
+  (Figma captions over the CHEESE-85 renders). CHEESE-89 waits on the
+  next Dependabot run.
