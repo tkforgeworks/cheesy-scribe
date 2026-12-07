@@ -1,0 +1,82 @@
+# Promote a Cheesy Scribe build that is already on Google Play to another
+# track (CHEESE-52), through the org promote-play-track.yml (TKFW-118).
+# Nothing is built or uploaded: the same versionCode and release notes move
+# from one track to the next.
+#
+# What it is for: release.yml puts release candidates on internal and stable
+# releases on PLAY_STABLE_TRACK (alpha, closed testing, for the 1.0 cycle).
+# This workflow moves a build up from there, and at 1.0 takes it from closed
+# testing to production with a staged rollout (CHEESE-46). Production is
+# reachable only this way.
+#
+# Run it from Actions -> Promote Play build -> Run workflow:
+# - from-track / to-track: where the build is and where it goes.
+# - version-code: empty promotes the from-track's one live release; set it
+#   when the track holds more than one.
+# - user-fraction: 0 < f <= 1; below 1 is a staged rollout. Required for
+#   production: type 1 for a full rollout.
+# - confirm: for production, the package name, com.tkforgeworks.cheesy_scribe.
+# - dry-run (default on): Play validates the change and it is discarded.
+#   Run it first, read the summary, then run again with dry-run off.
+# With managed publishing on, a committed change waits for review in the
+# Play Console until it is published there.
+#
+# It cannot run until TKFW-118 (the org promote-play-track.yml) is merged to
+# tkforgeworks/.github main. Auth is the same keyless Workload Identity
+# Federation as the play-store job in release.yml (repo variables
+# GCP_WORKLOAD_IDENTITY_PROVIDER and PLAY_SERVICE_ACCOUNT).
+name: Promote Play build
+
+on:
+  workflow_dispatch:
+    inputs:
+      from-track:
+        description: 'Track the build is on'
+        required: true
+        type: choice
+        options: [internal, alpha, beta]
+        default: internal
+      to-track:
+        description: 'Track to promote it to'
+        required: true
+        type: choice
+        options: [alpha, beta, production]
+        default: alpha
+      version-code:
+        description: "versionCode to promote; empty = the from-track's one live release"
+        required: false
+        type: string
+        default: ''
+      user-fraction:
+        description: 'Share of users, 0 < f <= 1 (below 1 = staged rollout); required for production'
+        required: false
+        type: string
+        default: ''
+      confirm:
+        description: 'For production only: type com.tkforgeworks.cheesy_scribe'
+        required: false
+        type: string
+        default: ''
+      dry-run:
+        description: 'Validate and discard; change nothing'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  promote:
+    uses: tkforgeworks/.github/.github/workflows/promote-play-track.yml@main
+    with:
+      package-name: com.tkforgeworks.cheesy_scribe
+      from-track: ${{ inputs.from-track }}
+      to-track: ${{ inputs.to-track }}
+      version-code: ${{ inputs.version-code }}
+      user-fraction: ${{ inputs.user-fraction }}
+      confirm: ${{ inputs.confirm }}
+      dry-run: ${{ inputs.dry-run }}
+      workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      service-account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
