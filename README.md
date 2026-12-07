@@ -36,6 +36,20 @@ CI consumes the org's reusable [`ci-flutter.yml`](https://github.com/tkforgework
 the check reports as `ci / ci`. Note that `dart format` checks every `.dart` file in the repo, which is why the
 handoff's reference Dart files carry a `.txt` suffix.
 
+## Play Store screenshots
+
+After resolving dependencies, regenerate the seven 1080 × 1920 PNGs with the pinned Flutter SDK from the repo root.
+
+```sh
+flutter test --concurrency=4 --no-pub --update-goldens tool/screenshots/
+```
+
+The images go to `metadata/en-US/images/phoneScreenshots/`. The widget tests use the tour
+notebook and fake backup services. For an iPhone size, add a `ScreenshotDevice` with the
+target resolution, iPhone frame, and its own output folder in
+`tool/screenshots/store_screenshots_test.dart`. Set its pixel ratio to give the form at least
+1,067 logical pixels of height so the rating stays visible.
+
 ## Contributing / branch policy
 
 This repo follows the TK ForgeWorks branching model ([`docs/branching-and-release.md`](https://github.com/tkforgeworks/.github/blob/main/docs/branching-and-release.md)):
