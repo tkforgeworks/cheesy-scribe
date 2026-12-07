@@ -7,8 +7,8 @@ enum SyncPhase {
   idle,
   syncing,
 
-  /// The last attempt could not reach the server; retried on resume and
-  /// with backoff.
+  /// The last attempt could not reach the server or timed out. Retry
+  /// manually, on resume, or when the app reopens.
   offline,
 
   /// The last attempt failed for another reason; [SyncStatus.message] says.
@@ -41,7 +41,8 @@ class SyncStatus {
   /// shows its own copy per phase).
   final String? message;
 
-  /// Local changes waiting to be pushed at the time of the last update.
+  /// Dirty notes plus pending deletions. Repeated saves to the same note
+  /// count as one dirty note.
   final int pending;
 
   SyncStatus copyWith({

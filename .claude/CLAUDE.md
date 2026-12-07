@@ -194,11 +194,18 @@ Layout so far:
   ones are dropped and the server's version pulled), apply remote
   deletions newer than the local note, fetch remote notes newer than the
   local copy, record the high-water mark; network → `offline`, else
-  `error` remembered in `sync_meta`), `sync_coordinator.dart`
+  `error` remembered in `sync_meta`; every remote call is wrapped in
+  `_call` with a 20 s `callTimeout`, a timeout counting as network, so a
+  dead connection ends as `offline` rather than spinning, CHEESE-88;
+  `SyncStatus.pending` is live, dirty notes + tombstones from the
+  repository streams, one per note, CHEESE-87), `sync_coordinator.dart`
   (`SyncCoordinator`: first sync on creation, resume via
   `WidgetsBindingObserver`, 3 s debounce after `watchDirty`/tombstone
-  changes, retry with backoff 30 s doubling to 15 min; `syncNow()` for
-  Sync now and the sign-out flush), `sync_providers.dart`
+  changes, retry with backoff 30 s doubling to 15 min after `error`;
+  after `offline` nothing retries and edits do not schedule a sync until
+  Sync now, a resume or a successful sync; it reacts to phase changes
+  only, so a count-only status update never advances the backoff;
+  `syncNow()` for Sync now and the sign-out flush), `sync_providers.dart`
   (`remoteNotesProvider` = `core.entries<TastingNote>(table: 'notes', kind:
   'tasting_note')`, `remoteProfileProvider` (`profiles`, kind `profile`),
   `syncServiceProvider`, `syncCoordinatorProvider` kept alive by
@@ -371,8 +378,8 @@ Layout so far:
   `lib/features/account/backup_status_row.dart` — `BackupStatusRow`
   (CHEESE-63; also `ForgeAccountSettings.status` under "Backup"): title
   per `SyncPhase` (`upToDate`/`changesWaiting`, `syncing`, `offline`,
-  `failed`), hint copy never the server's message, `pendingLine(n)` when
-  not idle, trailing Sync now (`syncNowKey` → `coordinator.syncNow()`) or
+  `failed`), hint copy never the server's message, `pendingLine(n)`
+  whenever there are changes and no sync is running (CHEESE-87), trailing Sync now (`syncNowKey` → `coordinator.syncNow()`) or
   a spinner; `relativeTime()` ("just now", "4 minutes ago", "yesterday",
   "on Aug 3").
 - `lib/features/library/` — `LibraryScreen` (`/library`, CHEESE-29):
