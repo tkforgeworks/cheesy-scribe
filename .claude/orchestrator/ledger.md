@@ -1,6 +1,6 @@
 # Orchestrator ledger: cheesy-scribe (+ TKForgeWorks_website)
 
-Last updated: 2026-10-31 13:35 by session 2026-10-31. CHEESE-72: T-004 + T-005 accepted; main thread raised bottom padding, full suite 199 green, renders 70/168 identical with the 98 changed scenes all on screens that gained the button or the form line. Awaiting commit go-ahead.
+Last updated: 2026-12-06 23:00 by session 2026-12-06. 0.4.0 close-out: CHEESE-85 merged (#86); CHEESE-87/88 committed on v0.4.0/CHEESE-88-offline-sync, PR next.
 Tracker mode: off
 
 ## Active
@@ -12,6 +12,9 @@ Tracker mode: off
 
 | ID | Chunk | Tier | Verdict | Reworks | Result |
 |---|---|---|---|---|---|
+| T-008 | CHEESE-87 live pending count | T3 herdr codex (warm context on the same files) | accepted | 0 (main thread fixed a regression it flagged) | Service keeps pending = dirty + tombstones live; row shows the count outside syncing. Its 'noticed' item was real: count-only emissions re-armed the error backoff; main thread made the coordinator react to phase changes only, with a test that fails without it. Full suite 221 green on 3.47.5. Commit f707382. |
+| T-006 | CHEESE-88 offline timeout | T3 herdr codex (default, not evaluated) | accepted | 2 | Delta 1 (stale-run writes, which the worker caught itself), delta 2 (per-call 20 s timeout instead of per-attempt, so a slow first sync can finish). Offline = no auto-retry, no edit-debounce. Commit 39df693. |
+| T-007 | CHEESE-85 store screenshots | T3 herdr codex (default, not evaluated) | accepted | 0 | 7 PNGs 1080x1920 RGB via golden_screenshot in tool/screenshots; main thread declared `image` as a dev dep; regen byte-identical. PR #86 merged dc71f49. |
 | T-005 | CHEESE-72 FeedbackFab on 8 screens + Home coexistence + tests | T3 opus | accepted | 0 | FeedbackFab (small, bordered surface, own hero tag), 9 placements incl. About via Stack overlay, Home Column inside the slide/fade pair with padding 136, 4 tests. Main thread then raised the other screens' bottom padding 32 → 72 (agent's own 'noticed' item). Full suite + renders by the main thread. |
 | T-004 | CHEESE-72 source in form + payload | T2 sonnet | accepted | 0 | `screen` in toJson, fourth plain-text line on the attached card, three test changes + two new tests; sensible deviation (push from /stats since a successful send pops). Full suite + renders run by the main thread after T-005. |
 | T-001 | CHEESE-71 Share row in Settings | T2 sonnet | accepted | 0 | share_plus 13.3.1, share_app.dart, row at top of ABOUT, pumpApp(share:), 1 test. Main thread: format + analyze clean, 193/193 tests, renders 162/168 identical with the 6 Settings scenes the only change. Uncommitted on v0.4.0/CHEESE-71-share-row. |
