@@ -29,6 +29,15 @@
 # GCP_WORKLOAD_IDENTITY_PROVIDER and PLAY_SERVICE_ACCOUNT name the GitHub
 # OIDC provider and the service account invited in the Play Console. A failed
 # upload leaves the GitHub release in place; re-run just the play-store job.
+#
+# Discord (CHEESE-86): once the release is published, stable or RC, the
+# announce job (org announce-release.yml, TKFW-101) posts it with its release
+# notes to the Cheesy Scribe channel. The channel's webhook is the
+# DISCORD_RELEASE_WEBHOOK_URL repo secret (URL in 1Password; runbook in the
+# org README, "Release announcements (Discord)"), passed explicitly rather
+# than through `secrets: inherit`. A failed announcement turns the run red
+# but leaves the release and the play-store job alone; re-run just the
+# announce job.
 name: Release
 
 on:
@@ -65,3 +74,15 @@ jobs:
       track: internal
       workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
       service-account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+
+  announce:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    permissions:
+      contents: read
+    uses: tkforgeworks/.github/.github/workflows/announce-release.yml@main
+    with:
+      tag: v${{ needs.release.outputs.version }}
+      product-name: Cheesy Scribe
+    secrets:
+      DISCORD_RELEASE_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
