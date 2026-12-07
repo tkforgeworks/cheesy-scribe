@@ -550,11 +550,27 @@ Layout so far:
   `lib/features/tour/tour_highlights.dart` (never edit it by hand). Re-run
   it after any change to a screen the tour shows; `test/features/tour/`
   fails if a slide's picture or highlight is missing or left over.
+- `tool/screenshots/store_screenshots_test.dart` (CHEESE-85) — the Play
+  Store phone screenshots, rendered with `golden_screenshot` (dev
+  dependency, with `image` for the RGB encode) from the real app seeded
+  with the tour notebook (`tour_demo.dart`; signed in through the fakes
+  for the backup shot): seven 1080×1920 RGB PNGs, full-bleed Android
+  frame with a clean status bar, in `metadata/en-US/images/
+  phoneScreenshots/` (committed). Not run by CI (it lives outside
+  `test/`); regenerate with `flutter test --concurrency=4 --no-pub
+  --update-goldens tool/screenshots/` and re-run without the flag to
+  compare. Captions, backgrounds and the feature graphic are added in
+  Figma (CHEESE-70); the iPhone sizes for CHEESE-80 are one more
+  `ScreenshotDevice` in `_devices`. The feedback FAB shows on screens
+  that embed it.
 
-Local toolchain (Tim's machine, reinstalled 2026-09-26): Flutter 3.47.5
-(Dart 3.13.4; the same version CI and release builds pin since CHEESE-54)
-at `~/flutter`, on PATH only through `.bashrc` — agent
-shells must `export PATH="$HOME/flutter/bin:$PATH"` first. Android SDK 37
+Local toolchain (Tim's machine): Flutter 3.47.5 (Dart 3.13.4; the same
+version CI and release builds pin since CHEESE-54) through FVM at
+`~/fvm/versions/3.47.5` (`.fvmrc`). `~/flutter` no longer exists, and the
+`flutter` on PATH is `~/fvm/default` (stable, 3.47.8 as of 2026-12-06), so
+agent shells must `export PATH="$HOME/fvm/versions/3.47.5/bin:$PATH"`
+first, and a Codex worker needs `--add-dir ~/fvm/versions/3.47.5` or
+Flutter's cache writes stop at an approval prompt. Android SDK 37
 in `~/Android/Sdk`; Java 25 (system Corretto, and Android Studio's bundled
 JBR runs Gradle). One AVD, `Medium_Phone` (API 37, Play Store image,
 1080×2400 @ 420 dpi), whose config says GPU `auto`: always pass the
@@ -1073,3 +1089,11 @@ Decided 2026-09-05 during CHEESE-1; reasoning in `docs/CHEESE-1-decomposition.md
   `account-sign-out-unsynced` render scene fails on `v0.4.0/main` as well
   (its Sign out button falls outside the viewport); the other 174 PNGs
   were compared.
+- 2026-12-05/06: `v0.4.0-rc.2` (CHEESE-83, CHEESE-84 Dependabot bundle;
+  CHEESE-89 pointed Dependabot at `v0.4.0/main` through a PR straight
+  into `main`, then `main` merged back). CHEESE-86 added the Discord
+  `announce` job; `v0.4.0-rc.3` (run 47738331473) was its first live post.
+  0.4.0 close-out plan: Tim promotes 0.3.0 to the closed track
+  (CHEESE-81); offline-sync fixes CHEESE-87/88 joined 0.4.0; CHEESE-85
+  renders the store screenshots for CHEESE-70; CHEESE-69's listing text
+  drafted for Tim; then rc.4, device pass, final.
