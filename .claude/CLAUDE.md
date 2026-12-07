@@ -619,7 +619,15 @@ uploads the release's AAB to internal testing and rolls it out (What's new
 Workload Identity Federation (the Cheesy Scribe Google Cloud project, repo
 variables `GCP_WORKLOAD_IDENTITY_PROVIDER` + `PLAY_SERVICE_ACCOUNT`; key
 creation is blocked by org policy, so no JSON key). A failed upload leaves
-the GitHub release in place; re-run just that job. `dart format` does not honour
+the GitHub release in place; re-run just that job. **Discord announcement
+(CHEESE-86):** a third job, `announce`, runs beside `play-store` on the same
+`released == 'true'` gate and calls the org `announce-release.yml` (TKFW-101)
+with the tag and `product-name: Cheesy Scribe`, so every release, RC
+included, posts its notes to the Cheesy Scribe Discord channel. The
+channel's webhook is the `DISCORD_RELEASE_WEBHOOK_URL` repo secret (1Password;
+runbook in the org README, "Release announcements (Discord)"), passed
+explicitly, not by `secrets: inherit`. A failed post turns the run red but
+leaves the release and the Play upload alone; re-run just `announce`. `dart format` does not honour
 `analysis_options.yaml` excludes, so the handoff's remaining reference Dart
 file is `docs/design_handoff_cheesy_scribe/lib/theme.dart.txt` (models.dart
 was adopted and deleted in CHEESE-20; theme.dart.txt can go once nothing
