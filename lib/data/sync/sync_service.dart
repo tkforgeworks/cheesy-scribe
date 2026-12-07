@@ -25,7 +25,8 @@ import 'sync_status.dart';
 /// undo a newer change or deletion made elsewhere, and a newer local edit
 /// resurrects a note another phone deleted earlier. The server's own
 /// keep-newer trigger guards the same rule against two phones racing.
-/// Single-flight: a call during a run returns that run's result.
+/// Single-flight: a call during an attempt returns that attempt's result.
+/// A timed-out remote call ends the attempt with an offline status.
 ///
 /// Owns no triggers; `SyncCoordinator` decides when to call [sync].
 class SyncService {
@@ -38,6 +39,7 @@ class SyncService {
     this.searches,
     this.accounts,
     DateTime Function()? now,
+    this.callTimeout = const Duration(seconds: 20),
     this.overlap = const Duration(days: 1),
   }) : assert(notes.owner != null, 'sync needs a signed-in owner scope'),
        assert(
@@ -67,6 +69,9 @@ class SyncService {
   /// How far before the high-water mark the key listing starts, to absorb
   /// clock skew between phones (CHEESE-60 decision 4).
   final Duration overlap;
+
+  /// How long to wait for each remote call before going offline.
+  final Duration callTimeout;
 
   static const lastSyncKey = 'last_sync_at';
   static const lastErrorKey = 'last_error';
@@ -108,6 +113,12 @@ class SyncService {
     _inFlight = null;
   });
 
+  Future<ForgeResult<T>> _call<T>(Future<ForgeResult<T>> future) =>
+      future.timeout(
+        callTimeout,
+        onTimeout: () => ForgeFailed<T>(ForgeDataError.network, 'timed out'),
+      );
+
   Future<SyncStatus> _run() async {
     final dirty = await notes.dirtyNotes();
     _set(_status.copyWith(phase: SyncPhase.syncing, pending: dirty.length));
@@ -116,7 +127,8 @@ class SyncService {
     //    data of a flagged account anyway, but silently: an empty key
     //    listing looks like "nothing new", not "you were deleted".
     if (accounts case final accounts?) {
-      switch (await accounts.getAccount()) {
+      final account = await _call(accounts.getAccount());
+      switch (account) {
         case ForgeFailed(:final error, :final message):
           return _fail(error, message);
         case ForgeOk(:final value):
@@ -142,7 +154,9 @@ class SyncService {
     //    undo a newer deletion made elsewhere.
     final stored = await meta.get(lastSyncKey);
     final lastSync = stored == null ? null : DateTime.parse(stored).toUtc();
-    final listed = await remote.listKeys(since: lastSync?.subtract(overlap));
+    final listed = await _call(
+      remote.listKeys(since: lastSync?.subtract(overlap)),
+    );
     final List<ForgeEntryKey> keys;
     switch (listed) {
       case ForgeOk(:final value):
@@ -163,15 +177,17 @@ class SyncService {
           n,
     ].nonNulls.toList();
     if (toPush.isNotEmpty) {
-      final pushed = await remote.upsertAll([
-        for (final n in toPush)
-          ForgeEntry<TastingNote>(
-            id: n.id,
-            data: n,
-            updatedAt: n.updatedAt,
-            createdAt: n.createdAt,
-          ),
-      ]);
+      final pushed = await _call(
+        remote.upsertAll([
+          for (final n in toPush)
+            ForgeEntry<TastingNote>(
+              id: n.id,
+              data: n,
+              updatedAt: n.updatedAt,
+              createdAt: n.createdAt,
+            ),
+        ]),
+      );
       if (pushed case ForgeFailed(:final error, :final message)) {
         return _fail(error, message);
       }
@@ -184,7 +200,9 @@ class SyncService {
     for (final t in await notes.tombstones()) {
       final k = serverStamp[t.id];
       if (k == null || !k.updatedAt.isAfter(t.deletedAt)) {
-        final deleted = await remote.markDeleted([t.id], t.deletedAt.toUtc());
+        final deleted = await _call(
+          remote.markDeleted([t.id], t.deletedAt.toUtc()),
+        );
         if (deleted case ForgeFailed(:final error, :final message)) {
           return _fail(error, message);
         }
@@ -214,7 +232,7 @@ class SyncService {
     }
     if (toDelete.isNotEmpty) await notes.applyRemoteDeletions(toDelete);
     if (toFetch.isNotEmpty) {
-      final fetched = await remote.fetchByIds(toFetch);
+      final fetched = await _call(remote.fetchByIds(toFetch));
       switch (fetched) {
         case ForgeFailed(:final error, :final message):
           return _fail(error, message);
@@ -249,11 +267,12 @@ class SyncService {
       await meta.set(lastSyncKey, highWater.toIso8601String());
     }
     await meta.set(lastErrorKey, null);
+    final pending = (await notes.dirtyNotes()).length;
     _set(
       SyncStatus(
         phase: SyncPhase.idle,
         lastSyncAt: highWater ?? _now().toUtc(),
-        pending: (await notes.dirtyNotes()).length,
+        pending: pending,
       ),
     );
     return _status;
@@ -264,7 +283,7 @@ class SyncService {
     final profile = this.profile;
     if (profile == null) return null;
     final userId = notes.owner!;
-    final fetched = await profile.fetchByIds([userId]);
+    final fetched = await _call(profile.fetchByIds([userId]));
     final ForgeEntry<ProfilePayload>? remoteRow;
     switch (fetched) {
       case ForgeFailed(:final error, :final message):
@@ -300,9 +319,11 @@ class SyncService {
     }
     if (remotePayload == null || local != remotePayload) {
       final stamp = _now().toUtc();
-      final pushed = await profile.upsertAll([
-        ForgeEntry<ProfilePayload>(id: userId, data: local, updatedAt: stamp),
-      ]);
+      final pushed = await _call(
+        profile.upsertAll([
+          ForgeEntry<ProfilePayload>(id: userId, data: local, updatedAt: stamp),
+        ]),
+      );
       if (pushed case ForgeFailed(:final error, :final message)) {
         return _fail(error, message);
       }
@@ -329,13 +350,8 @@ class SyncService {
       _ => SyncPhase.error,
     };
     if (phase == SyncPhase.error) await meta.set(lastErrorKey, message);
-    _set(
-      _status.copyWith(
-        phase: phase,
-        message: message,
-        pending: (await notes.dirtyNotes()).length,
-      ),
-    );
+    final pending = (await notes.dirtyNotes()).length;
+    _set(_status.copyWith(phase: phase, message: message, pending: pending));
     return _status;
   }
 

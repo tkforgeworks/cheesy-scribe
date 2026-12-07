@@ -7,8 +7,8 @@ enum SyncPhase {
   idle,
   syncing,
 
-  /// The last attempt could not reach the server; retried on resume and
-  /// with backoff.
+  /// The last attempt could not reach the server or timed out. Retry
+  /// manually, on resume, or when the app reopens.
   offline,
 
   /// The last attempt failed for another reason; [SyncStatus.message] says.

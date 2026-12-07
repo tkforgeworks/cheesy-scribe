@@ -95,6 +95,48 @@ void main() {
     expect(find.byKey(BackupStatusRow.rowKey), findsOneWidget);
   });
 
+  testApp('offline edits and deletions wait for Sync now or resume', (
+    tester,
+  ) async {
+    final auth = FakeForgeAuth(initial: signedIn);
+    addTearDown(auth.dispose);
+    final remote = FakeForgeEntriesRepository<TastingNote>(auth);
+    final db = openTestDatabase();
+    final mine = NotesRepository(db, owner: 'tim');
+    await onDb(tester, () => mine.save(note('delete-me')));
+    remote.nextError = ForgeDataError.network;
+    await pumpApp(tester, at: '/settings', db: db, auth: auth, remote: remote);
+    expect(find.text(BackupStatusRow.offline), findsOneWidget);
+    final calls = remote.calls.length;
+    await tester.pump(const Duration(minutes: 1));
+    expect(remote.calls, hasLength(calls));
+
+    await onDb(tester, () => mine.save(note('manual')));
+    await onDb(tester, () => mine.delete('delete-me'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(minutes: 1));
+    expect(remote.calls, hasLength(calls));
+
+    remote.nextError = ForgeDataError.network;
+    await tester.tap(find.byKey(BackupStatusRow.syncNowKey));
+    await tester.pumpAndSettle();
+    expect(remote.calls.length, greaterThan(calls));
+    expect(find.text(BackupStatusRow.offline), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text(BackupStatusRow.upToDate), findsOneWidget);
+    expect(remote.rows['manual']?.isDeleted, isFalse);
+    expect(remote.rows['delete-me']?.isDeleted, isTrue);
+
+    await onDb(tester, () => mine.save(note('debounced')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(remote.rows.containsKey('debounced'), isTrue);
+  });
+
   testApp('offline and error states use plain copy, never the raw message', (
     tester,
   ) async {

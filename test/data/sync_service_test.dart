@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cheesy_scribe/data/db/app_database.dart';
 import 'package:cheesy_scribe/data/models/models.dart';
 import 'package:cheesy_scribe/data/repositories/notes_repository.dart';
@@ -22,6 +24,7 @@ class Device {
     required DateTime start,
     this.profile,
     this.accounts,
+    Duration callTimeout = const Duration(seconds: 20),
   }) : now = start {
     db = openTestDatabase();
     notes = NotesRepository(db, now: () => now, owner: 'tim');
@@ -36,6 +39,7 @@ class Device {
       settings: profile == null ? null : settings,
       searches: profile == null ? null : searches,
       accounts: accounts,
+      callTimeout: callTimeout,
       now: () => now,
     );
     addTearDown(service.dispose);
@@ -90,6 +94,20 @@ class KeepNewerRemote extends FakeForgeEntriesRepository<TastingNote> {
   }
 }
 
+class DelayedFetchRemote extends KeepNewerRemote {
+  DelayedFetchRemote(super.auth, this.fetchDelay);
+
+  final Duration fetchDelay;
+
+  @override
+  Future<ForgeResult<List<ForgeEntry<TastingNote>>>> fetchByIds(
+    Iterable<String> ids,
+  ) async {
+    await Future<void>.delayed(fetchDelay);
+    return super.fetchByIds(ids);
+  }
+}
+
 TastingNote note(String id, String name) => TastingNote(
   id: id,
   cheeseName: name,
@@ -110,6 +128,73 @@ void main() {
     remote = FakeForgeEntriesRepository<TastingNote>(auth);
     a = Device('a', remote, start: DateTime.utc(2026, 10, 18, 12));
     b = Device('b', remote, start: DateTime.utc(2026, 10, 18, 12));
+  });
+
+  testApp('a hung listing times out and a fresh attempt can sync', (
+    tester,
+  ) async {
+    const timeout = Duration(seconds: 2);
+    final delayed = KeepNewerRemote(auth);
+    final phone = Device('phone', delayed, start: a.now, callTimeout: timeout);
+    await onDb(tester, () => phone.notes.save(note('n1', 'Local')));
+    delayed.beforeListKeysOnce = () => Completer<void>().future;
+    final phases = <SyncPhase>[];
+    final subscription = await tester.runAsync(() async {
+      return phone.service.changes.listen((s) => phases.add(s.phase));
+    });
+    try {
+      final first = phone.service.sync();
+      expect(phone.service.sync(), same(first));
+      await tester.pump();
+      expect(phone.service.status.phase, SyncPhase.syncing);
+      await tester.pump(timeout);
+      expect((await first).phase, SyncPhase.offline);
+      expect(await onDb(tester, phone.notes.dirtyNotes), hasLength(1));
+      expect(
+        phases,
+        containsAllInOrder([SyncPhase.syncing, SyncPhase.offline]),
+      );
+
+      final second = phone.service.sync();
+      expect(second, isNot(same(first)));
+      await tester.pump();
+      expect(phone.service.status.phase, SyncPhase.idle);
+      expect((await second).phase, SyncPhase.idle);
+      expect(delayed.rows.keys, ['n1']);
+    } finally {
+      await tester.runAsync(() => subscription!.cancel());
+    }
+  });
+
+  testApp('a progressing sync can take longer than the call timeout', (
+    tester,
+  ) async {
+    const timeout = Duration(seconds: 2);
+    const delay = Duration(milliseconds: 1500);
+    final delayed = DelayedFetchRemote(auth, delay);
+    final phone = Device('phone', delayed, start: a.now, callTimeout: timeout);
+    final serverNote = note('n1', 'Server');
+    await delayed.upsertAll([
+      ForgeEntry<TastingNote>(
+        id: serverNote.id,
+        data: serverNote,
+        updatedAt: phone.now,
+      ),
+    ]);
+    delayed.beforeListKeysOnce = () => Future<void>.delayed(delay);
+    await onDb(tester, phone.notes.dirtyNotes);
+
+    final attempt = phone.service.sync();
+    await tester.pump();
+    await tester.pump(delay);
+    await tester.pump(timeout - delay);
+    expect(phone.service.status.phase, SyncPhase.syncing);
+
+    await tester.pump(delay + delay - timeout);
+    expect(phone.service.status.phase, SyncPhase.idle);
+    expect((await attempt).phase, SyncPhase.idle);
+    final pulled = await onDb(tester, () => phone.notes.getNote(serverNote.id));
+    expect(pulled?.cheeseName, 'Server');
   });
 
   test('payload carries schemaVersion and round-trips', () {

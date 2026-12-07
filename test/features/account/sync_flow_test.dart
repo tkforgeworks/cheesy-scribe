@@ -209,7 +209,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(remote.rows.keys, ['o1']);
 
-    remote.nextError = ForgeDataError.network;
+    remote.nextError = ForgeDataError.invalid;
     await onDb(tester, () => mine.save(note('o2', 'Second')));
     await settleSync(tester);
     expect(remote.rows.keys, ['o1']); // the attempt failed
