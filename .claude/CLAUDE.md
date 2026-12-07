@@ -637,8 +637,16 @@ Repo
 variable `JIRA_BASE_URL` is set for release-notes linking. **Play upload
 (CHEESE-42):** `release.yml`'s second job, `play-store`, calls the org
 `release-play-store.yml` once `release` reports `released == 'true'`: it
-uploads the release's AAB to internal testing and rolls it out (What's new
-= the release-note bullets, links stripped, ≤ 500 chars). Keyless auth via
+uploads the release's AAB and rolls it out (What's new = the release-note
+bullets, links stripped, ≤ 500 chars). Track (CHEESE-52, org TKFW-118):
+RCs to internal, stable releases to the repo variable `PLAY_STABLE_TRACK`
+(internal / alpha / beta, unset = internal; Tim sets `alpha` before the
+1.0.0 final); the org workflow refuses anything else. Production is only
+reached through `.github/workflows/promote.yml`, a `workflow_dispatch`
+caller of the org `promote-play-track.yml` that moves a build already on
+Play to another track (same versionCode; dry run by default; production
+needs `user-fraction` and `confirm: com.tkforgeworks.cheesy_scribe`; with
+managed publishing on, CHEESE-46, the commit is staged for review). Keyless auth via
 Workload Identity Federation (the Cheesy Scribe Google Cloud project, repo
 variables `GCP_WORKLOAD_IDENTITY_PROVIDER` + `PLAY_SERVICE_ACCOUNT`; key
 creation is blocked by org policy, so no JSON key). A failed upload leaves
@@ -1115,5 +1123,16 @@ Decided 2026-09-05 during CHEESE-1; reasoning in `docs/CHEESE-1-decomposition.md
   fast-forwarded into `v1.0.0/main`), and `v0.4.0/main` deleted with the
   ruleset runbook. Console items left to Tim: CHEESE-81 (0.3.0 → closed
   track), CHEESE-69 (listing text posted on the ticket), CHEESE-70
-  (Figma captions over the CHEESE-85 renders). CHEESE-89 waits on the
-  next Dependabot run.
+  (Figma captions over the CHEESE-85 renders). CHEESE-89 and CHEESE-90
+  marked ready-to-close the same night.
+- 2026-12-07: **1.0.0 under way.** forge-core `v0.2.0/main`: FC-14 Sign
+  in with Apple (PR #24) and FC-15 Apple token revocation + server
+  notifications (PR #25) merged; FC-15's deployment (migration, `APPLE_*`
+  secrets, functions, notification endpoint) waits on Tim and is listed on
+  the ticket. forge-ui `v0.3.0/main` cut: FU-7 Apple button and
+  three-provider panel merged (PR #30). CHEESE-52 + org TKFW-118: stable
+  Play track from `PLAY_STABLE_TRACK`, promotion through `promote.yml`.
+  Next: forge-core / forge-ui RCs, then CHEESE-75 adopts them; CHEESE-74
+  (iOS project) needs the Mac and the bundle ID
+  (`com.tkforgeworks.cheesyscribe` recommended: iOS bundle IDs take no
+  underscore).

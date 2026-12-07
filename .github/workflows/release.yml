@@ -23,9 +23,16 @@
 # runs; a repo without the secret builds without defines (local-only app).
 #
 # Google Play (CHEESE-42): once the release is published, the play-store job
-# (org release-play-store.yml) uploads its AAB to the internal testing track
-# and rolls it out to testers (What's new = the release-note bullets). Auth is
-# keyless Workload Identity Federation: repo variables
+# (org release-play-store.yml) uploads its AAB to a Play testing track and
+# rolls it out to testers (What's new = the release-note bullets). Which
+# track (CHEESE-52, org TKFW-118): release candidates always go to internal;
+# stable releases go to the track in the repo variable PLAY_STABLE_TRACK,
+# which may be internal, alpha (closed testing) or beta (open testing), and
+# unset means internal. Tim sets it to alpha for the 1.0 cycle. Anything
+# else, production included, fails the upload before it starts: production
+# is reached only by promoting a build already on Play with promote.yml
+# (org promote-play-track.yml; staged rollout, typed confirmation, dry run).
+# Auth is keyless Workload Identity Federation: repo variables
 # GCP_WORKLOAD_IDENTITY_PROVIDER and PLAY_SERVICE_ACCOUNT name the GitHub
 # OIDC provider and the service account invited in the Play Console. A failed
 # upload leaves the GitHub release in place; re-run just the play-store job.
@@ -71,7 +78,8 @@ jobs:
     with:
       tag: v${{ needs.release.outputs.version }}
       package-name: com.tkforgeworks.cheesy_scribe
-      track: internal
+      # RCs (version X.Y.Z-rc.N) to internal; stable to PLAY_STABLE_TRACK, unset = internal.
+      track: ${{ contains(needs.release.outputs.version, '-') && 'internal' || vars.PLAY_STABLE_TRACK || 'internal' }}
       workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
       service-account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
 
