@@ -3,8 +3,9 @@
 ## What this is
 
 Cheese-tasting notes app modeled on the 33Books tasting notebook: track,
-record, and look back at cheeses tasted. **v0.2.0 is released** (2026-10-16;
-v0.1.0 on 2026-10-12; GitHub release + Play internal testing). The original plan is
+record, and look back at cheeses tasted. **v0.3.0 is released** (2026-10-19;
+v0.2.0 on 2026-10-16; v0.1.0 on 2026-10-12; GitHub release + Play internal
+testing). The original plan is
 `docs/CHEESE-1-decomposition.md` (inventory of the design handoff, decisions,
 architecture, and the ticket list mirrored in Jira epics CHEESE-3..12). The
 design handoff itself lives in `docs/design_handoff_cheesy_scribe/`
@@ -30,7 +31,7 @@ Layout so far:
   root-navigator routes `/notes/new` and `/notes/:id/edit` (`slideUpPage`,
   fullscreen dialog), `/notes/:id`, `/library/:styleId`,
   `/account/check-email`, `/auth/set-password` (CHEESE-61),
-  `/account/add-password` (CHEESE-64),
+  `/account/add-password` (CHEESE-64), `/tour` (CHEESE-49, `slideUpPage`),
   `/licenses`, `/feedback`, `/glossary`, `/glossary/:section` (`_pushedPage` = Flutter's `MaterialPage`: Android
   slide-and-fade + predictive back). No `/login`. `new` is declared before
   `:id`. **Every root route needs a `pageBuilder`**: go_router 18 looks for
@@ -67,9 +68,11 @@ Layout so far:
   save, and is **sync metadata excluded from `==`/`hashCode`** so the
   form's dirty check and "stored equals draft" tests are unaffected.
   `NoteTombstone` (id + `deletedAt`) is the deletion marker type.
-- `lib/data/db/app_database.dart` — drift schema v4 (v2 changed no
+- `lib/data/db/app_database.dart` — drift schema v5 (v2 changed no
   table, CHEESE-45; v3 added the sync bookkeeping, CHEESE-58; v4 the
-  ownership model, CHEESE-62): `notes` (16 `fl_*` flavor int columns, ISO
+  ownership model, CHEESE-62; v5 dropped the never-used `photo_url`,
+  CHEESE-82, with drift's `dropColumn`: drift_flutter bundles its own
+  SQLite, so the OS version does not matter): `notes` (16 `fl_*` flavor int columns, ISO
   text dates, enums by name, a normalised `search_text` haystack, plus
   `updated_at`, `dirty` and `owner_user_id`, null = made while signed
   out), `recent_searches`, `settings` (key/value), `note_tombstones` (id +
@@ -114,7 +117,10 @@ Layout so far:
   `applyRemoteDeletions(ids)` (no tombstone), `tombstones()`,
   `clearTombstones(ids)`), `SyncMetaRepository` (`get/set/watch/clear`;
   `set(key, null)` removes), `SettingsRepository` (`watch/load/save/
-  update`), `RecentSearchesRepository` (cap 10). Domain types in, domain
+  update`; `update` reads, changes and writes in one transaction, so
+  overlapping writers such as the tour, sync's memberSince and the
+  display name never drop each other's change, CHEESE-83),
+  `RecentSearchesRepository` (cap 10). Domain types in, domain
   types out; drift row classes (`NoteRow` etc.) never leave `lib/data`.
 - `lib/data/repositories/library_repository.dart` + `assets/data/
   cheese_styles.json` — the bundled read-only library (27 styles, curated
@@ -188,11 +194,18 @@ Layout so far:
   ones are dropped and the server's version pulled), apply remote
   deletions newer than the local note, fetch remote notes newer than the
   local copy, record the high-water mark; network → `offline`, else
-  `error` remembered in `sync_meta`), `sync_coordinator.dart`
+  `error` remembered in `sync_meta`; every remote call is wrapped in
+  `_call` with a 20 s `callTimeout`, a timeout counting as network, so a
+  dead connection ends as `offline` rather than spinning, CHEESE-88;
+  `SyncStatus.pending` is live, dirty notes + tombstones from the
+  repository streams, one per note, CHEESE-87), `sync_coordinator.dart`
   (`SyncCoordinator`: first sync on creation, resume via
   `WidgetsBindingObserver`, 3 s debounce after `watchDirty`/tombstone
-  changes, retry with backoff 30 s doubling to 15 min; `syncNow()` for
-  Sync now and the sign-out flush), `sync_providers.dart`
+  changes, retry with backoff 30 s doubling to 15 min after `error`;
+  after `offline` nothing retries and edits do not schedule a sync until
+  Sync now, a resume or a successful sync; it reacts to phase changes
+  only, so a count-only status update never advances the backoff;
+  `syncNow()` for Sync now and the sign-out flush), `sync_providers.dart`
   (`remoteNotesProvider` = `core.entries<TastingNote>(table: 'notes', kind:
   'tasting_note')`, `remoteProfileProvider` (`profiles`, kind `profile`),
   `syncServiceProvider`, `syncCoordinatorProvider` kept alive by
@@ -278,7 +291,9 @@ Layout so far:
   `privacyLine`, the menu-icon `leading`, and the link callbacks:
   tkforgeworks.com and the privacy policy (`privacyUri`,
   `https://tkforgeworks.com/privacy/cheesy-scribe/`) via `url_launcher`, licences via `context.push('/licenses')`, Send feedback via
-  `context.push('/feedback')` (`onSendFeedback`, forge_ui since rc.3), and
+  `context.push('/feedback')` (`onSendFeedback`, forge_ui since rc.3),
+  the floating `FeedbackFab` in its `floatingActionButton` slot (forge_ui
+  0.2.1, FU-8, CHEESE-72), and
   Delete account (`onOpenDeleteAccount`, CHEESE-65: `/account` when signed
   in, the website form `deleteAccountUri` when signed out, hidden without
   a backend). The blurb and `privacyLine` mention the optional backup
@@ -291,6 +306,23 @@ Layout so far:
   card showing app version, Android version and device model
   (`feedbackDeviceProvider`, `device_info_plus`), discard sheet,
   `ForgeErrorCard` with retry on failure, snackbar + pop on success.
+  Since CHEESE-72 the form always carries where it was opened from:
+  `FeedbackSource` (`feedback_client.dart`; `id` is the relay's `screen`
+  value, TKFW-89, ≤ 60 chars; `label` is shown), `FeedbackScreen(source:)`
+  from the `/feedback?screen=<id>` query (`FeedbackScreen.location(source)`;
+  missing or unknown → `other`), a fourth plain-text line on the "Sent with
+  your feedback" card (`sourceLine`), `'screen'` in the payload. The way
+  in is `FeedbackFab` (`feedback_fab.dart`: a `FloatingActionButton.small`,
+  bordered surface, own `heroTag`, `buttonKey`) set as the
+  `floatingActionButton` of every browse-only screen (note detail incl. the
+  gone state, library, style detail, stats, settings, both glossary pages)
+  and on About through `ForgeAboutScreen.floatingActionButton` (forge_ui
+  0.2.1, FU-8; the first commit overlaid it with a `Stack`, since the
+  package had no slot, and the package pads the list for it); on Home
+  it sits above `ForgeFab` in one `Column` inside the slide/fade pair, so
+  both hide on scroll-down (bottom sliver padding 136). Never on the note
+  form, Account, the auth screens, licences or the form itself. Those
+  screens' bottom scroll padding is 72 so the last card clears the button.
   `FeedbackClient` POSTs JSON to `https://tkforgeworks.com/api/feedback`,
   the relay in the TKForgeWorks_website repo (`functions/api/feedback.ts`,
   TKFW-82) that holds the Resend key and emails
@@ -333,13 +365,21 @@ Layout so far:
   dimmed, signed out → `signInRowKey` "Sign in to back up your notes" →
   `/account`, signed in → `BackupStatusRow` + `accountRowKey` (email) →
   `/account`; NOTIFICATIONS reminder row disabled at 45 % until CHEESE-12;
-  ABOUT version, `showLicensePage`, link to `/about`). No DATA group: CSV
+  ABOUT: "Take the tour again" (CHEESE-49, `tourRowKey` → `/tour`), then
+  "Share Cheesy Scribe" (CHEESE-71, `shareRowKey`; `share_app.dart`
+  holds `shareAppUrl` = `https://tkforgeworks.com/apps/cheesy-scribe/`, the
+  website's share page (TKFW-88) that sends each visitor to the right
+  store, so **the app never carries a store URL**; `shareAppMessage`,
+  Tim's copy; `shareAppProvider`, a `ShareText` over share_plus that
+  `pumpApp(share:)` replaces in tests, failing the test on an unexpected
+  call like `feedbackHttp`), then version, `showLicensePage`, link to
+  `/about`). No DATA group: CSV
   export (CHEESE-32) was dropped on 2026-10-14.
   `lib/features/account/backup_status_row.dart` — `BackupStatusRow`
   (CHEESE-63; also `ForgeAccountSettings.status` under "Backup"): title
   per `SyncPhase` (`upToDate`/`changesWaiting`, `syncing`, `offline`,
-  `failed`), hint copy never the server's message, `pendingLine(n)` when
-  not idle, trailing Sync now (`syncNowKey` → `coordinator.syncNow()`) or
+  `failed`), hint copy never the server's message, `pendingLine(n)`
+  whenever there are changes and no sync is running (CHEESE-87), trailing Sync now (`syncNowKey` → `coordinator.syncNow()`) or
   a spinner; `relativeTime()` ("just now", "4 minutes ago", "yesterday",
   "on Aug 3").
 - `lib/features/library/` — `LibraryScreen` (`/library`, CHEESE-29):
@@ -365,7 +405,9 @@ Layout so far:
   named via the library), `FeaturedNoteCard` (newest note, hidden while a
   filter is active, and excluded from the rows), `NoteRow`s with dividers,
   paging by growing `NotesQuery.limit`, long-press sheet Edit / Delete →
-  confirm sheet, FAB slides/fades out on scroll-down. Providers:
+  confirm sheet, FAB slides/fades out on scroll-down. The FAB ("New
+  tasting note", singular everywhere since CHEESE-49) is the one way to
+  start a note: the empty state has no button of its own. Providers:
   `notesPageProvider(query)`, `notesCountProvider(query)`,
   `newestNoteProvider`, `topStyleIdsProvider`. The header's bar is
   `NotesSearchAnchor` (`notes_search.dart`, CHEESE-25): a full-screen
@@ -411,9 +453,13 @@ Layout so far:
   fixed upstream and the pin moves.
 - **`forge_ui`** (CHEESE-48) — the shared tkforgeworks package
   (`tkforgeworks/forge-ui`, a git dependency pinned to an exact tag,
-  `v0.2.0` (stable since 2026-10-19; rc.6 since CHEESE-61; v0.2 adds the sign-in panel and screens,
-  check-email and set-password screens, typed confirm sheet,
-  `ForgeAccountSettings`, sign-out sheet); local checkout `~/Projects/forge-ui`;
+  `v0.2.1` since CHEESE-72 (2026-10-31; FU-8 gives `ForgeAboutScreen`
+  a `floatingActionButton` slot, cut as a patch so FU-7 keeps 0.3.0;
+  rc.1 was pinned the same day and the final, identical in code, the same
+  evening); `v0.2.0` stable since 2026-10-19 (rc.6 since CHEESE-61; v0.2 added
+  the sign-in panel and screens, check-email and set-password screens,
+  typed confirm sheet, `ForgeAccountSettings`, sign-out sheet); local
+  checkout `~/Projects/forge-ui`;
   Jira project `FU` since 2026-10-17, forge-core's is `FC`). It owns the theme
   builder, type, radii, the forge gradient, every component theme, the
   bundled fonts and the shared atoms. A defect in any of that is fixed in
@@ -464,13 +510,17 @@ Layout so far:
 - Tests: `test/support.dart` — `wrap()` (themed MaterialApp for atoms),
   `openTestDatabase()` (in-memory drift, closed on teardown), `pumpApp()`
   (real app on an in-memory DB, optional seeded `AppSettings`, mocked
-  package info, `testDevice` for the feedback form, and `feedbackHttp:` a
+  package info (`version:`, default `0.1.0`), the first-use tour marked
+  seen unless `tourSeen: false` (merged into what is stored, so a
+  re-launch on the same DB keeps the test's settings), `testDevice` for the feedback form, and `feedbackHttp:` a
   `MockClient` for the relay; without one any network call fails the
   test; `auth:` / `accounts:` / `remote:` a `FakeForgeAuth` /
   `FakeForgeAccounts` / `FakeForgeEntriesRepository<TastingNote>`, fresh
   signed-out ones by default, and `backup: false` for a build with no
   backend; a pre-signed-in test should use `FakeForgeAuth(initial:)` with
-  event `initial`, since a `signedIn` event triggers the attach offer) and
+  event `initial`, since a `signedIn` event triggers the attach offer;
+  `settingsRepository:` swaps in a slow or failing `SettingsRepository`
+  subclass, CHEESE-83) and
   **`testApp()`**, which must replace `testWidgets` for
   any test that calls `pumpApp`: it unmounts the tree and pumps 1 ms so
   drift's stream-cancel timer fires before flutter_test's pending-timer
@@ -489,7 +539,7 @@ Layout so far:
   set a tall viewport (`tallScreen`) so the whole `ListView` is built.
 - `tool/visual/render_screens_test.dart` (CHEESE-48) — renders every
   screen of the real app, seeded, in light and dark, to PNG with the real
-  fonts (134 files; not part of `flutter test`): `RENDER_OUT=<dir> flutter
+  fonts (168 files as of 0.3.0; not part of `flutter test`): `RENDER_OUT=<dir> flutter
   test --concurrency=4 tool/visual/render_screens_test.dart`, default
   `tool/visual/out/` (gitignored). Runs are deterministic within a day
   (the new-note form defaults to today's date, so it and the rind dialog
@@ -497,11 +547,37 @@ Layout so far:
   compare with ImageMagick `compare -metric
   AE`: zero means pixel-identical. Use it for any change meant to leave
   the look alone, and add a scene when a screen is added.
+- `tool/visual/build_tour_assets.sh` (CHEESE-49) — rebuilds the tour's
+  pictures: `render_tour_test.dart` drives the real app through the demo
+  notebook in `tour_demo.dart` ("Chuck", 18 tastings, Brie de Meaux
+  featured; no debug banner; package info reports `tourAppVersion`) and
+  measures each slide's highlight from the widgets themselves;
+  ImageMagick converts the 40 PNGs to 720×1600 WebP in `assets/tour/`
+  (~1.6 MB) and `write_tour_highlights.dart` regenerates
+  `lib/features/tour/tour_highlights.dart` (never edit it by hand). Re-run
+  it after any change to a screen the tour shows; `test/features/tour/`
+  fails if a slide's picture or highlight is missing or left over.
+- `tool/screenshots/store_screenshots_test.dart` (CHEESE-85) — the Play
+  Store phone screenshots, rendered with `golden_screenshot` (dev
+  dependency, with `image` for the RGB encode) from the real app seeded
+  with the tour notebook (`tour_demo.dart`; signed in through the fakes
+  for the backup shot): seven 1080×1920 RGB PNGs, full-bleed Android
+  frame with a clean status bar, in `metadata/en-US/images/
+  phoneScreenshots/` (committed). Not run by CI (it lives outside
+  `test/`); regenerate with `flutter test --concurrency=4 --no-pub
+  --update-goldens tool/screenshots/` and re-run without the flag to
+  compare. Captions, backgrounds and the feature graphic are added in
+  Figma (CHEESE-70); the iPhone sizes for CHEESE-80 are one more
+  `ScreenshotDevice` in `_devices`. The feedback FAB shows on screens
+  that embed it.
 
-Local toolchain (Tim's machine, reinstalled 2026-09-26): Flutter 3.47.5
-(Dart 3.13.4; the same version CI and release builds pin since CHEESE-54)
-at `~/flutter`, on PATH only through `.bashrc` — agent
-shells must `export PATH="$HOME/flutter/bin:$PATH"` first. Android SDK 37
+Local toolchain (Tim's machine): Flutter 3.47.5 (Dart 3.13.4; the same
+version CI and release builds pin since CHEESE-54) through FVM at
+`~/fvm/versions/3.47.5` (`.fvmrc`). `~/flutter` no longer exists, and the
+`flutter` on PATH is `~/fvm/default` (stable, 3.47.8 as of 2026-12-06), so
+agent shells must `export PATH="$HOME/fvm/versions/3.47.5/bin:$PATH"`
+first, and a Codex worker needs `--add-dir ~/fvm/versions/3.47.5` or
+Flutter's cache writes stop at an approval prompt. Android SDK 37
 in `~/Android/Sdk`; Java 25 (system Corretto, and Android Studio's bundled
 JBR runs Gradle). One AVD, `Medium_Phone` (API 37, Play Store image,
 1080×2400 @ 420 dpi), whose config says GPU `auto`: always pass the
@@ -566,7 +642,15 @@ uploads the release's AAB to internal testing and rolls it out (What's new
 Workload Identity Federation (the Cheesy Scribe Google Cloud project, repo
 variables `GCP_WORKLOAD_IDENTITY_PROVIDER` + `PLAY_SERVICE_ACCOUNT`; key
 creation is blocked by org policy, so no JSON key). A failed upload leaves
-the GitHub release in place; re-run just that job. `dart format` does not honour
+the GitHub release in place; re-run just that job. **Discord announcement
+(CHEESE-86):** a third job, `announce`, runs beside `play-store` on the same
+`released == 'true'` gate and calls the org `announce-release.yml` (TKFW-101)
+with the tag and `product-name: Cheesy Scribe`, so every release, RC
+included, posts its notes to the Cheesy Scribe Discord channel. The
+channel's webhook is the `DISCORD_RELEASE_WEBHOOK_URL` repo secret (1Password;
+runbook in the org README, "Release announcements (Discord)"), passed
+explicitly, not by `secrets: inherit`. A failed post turns the run red but
+leaves the release and the Play upload alone; re-run just `announce`. `dart format` does not honour
 `analysis_options.yaml` excludes, so the handoff's remaining reference Dart
 file is `docs/design_handoff_cheesy_scribe/lib/theme.dart.txt` (models.dart
 was adopted and deleted in CHEESE-20; theme.dart.txt can go once nothing
@@ -576,13 +660,13 @@ else refers to it).
 
 - Branching (`tkforgeworks/.github/docs/branching-and-release.md`): `main` is
   the released state; work accumulates on the current release branch
-  `vX.Y.Z/main` (currently **`v0.3.0/main`**, cut from `main` after the
-  v0.2.0 release PR, #50); topic branches PR **into the release branch**,
+  `vX.Y.Z/main` (currently **`v0.4.0/main`**, cut from `main` after the
+  v0.3.0 release PR, #72); topic branches PR **into the release branch**,
   never into `main`; the release branch reaches `main` via a release PR.
   The release branch does not start on the new version: the first
   `bump-version.sh rc` takes it from the branch name.
-- Branch names: `v0.3.0/CHEESE-N-short-topic`, cut from and PR'd into
-  `v0.3.0/main`. GitHub deletes the remote branch when its PR merges (repo
+- Branch names: `v0.4.0/CHEESE-N-short-topic`, cut from and PR'd into
+  `v0.4.0/main`. GitHub deletes the remote branch when its PR merges (repo
   setting `delete_branch_on_merge`, on since 2026-10-12; it is a repository
   setting, not a ruleset rule). A branch whose PR was closed unmerged is
   still deleted by hand, as is the local copy. The exception is a release
@@ -606,9 +690,10 @@ else refers to it).
     `gh api repos/tkforgeworks/cheesy-scribe/rules/branches/<branch>`.
 - CI: `.github/workflows/ci.yml` consumes
   `tkforgeworks/.github/.github/workflows/ci-flutter.yml@main`
-  (`flutter-version: '3.47.5'`, as does `release.yml`; it matches the local
+  (`flutter-version: '3.47.5'`, as does `release.yml` and the repo's
+  `.fvmrc` for FVM checkouts; it matches the local
   toolchain and forge-ui's CI, whose goldens are pinned to it, so move all
-  three together. `environment.sdk` stays `^3.13.2`: nothing needs a newer
+  of them together. `environment.sdk` stays `^3.13.2`: nothing needs a newer
   floor, and a lower floor costs nothing) with the canonical envelope — `push` on every
   branch but `main`, `pull_request` into `main` and `'v*/main'`. Contract from
   the repo root: `dart format --output=none --set-exit-if-changed .`,
@@ -704,7 +789,14 @@ Decided 2026-09-05 during CHEESE-1; reasoning in `docs/CHEESE-1-decomposition.md
 - **The look comes from forge_ui, pinned to an exact tag** (CHEESE-48,
   2026-10-13). The app keeps its palette and the widgets only it has;
   shared code is changed upstream and released, then the pin moves.
-- **Weekly reminder deferred** (CHEESE-12); Settings row shown disabled.
+- **Weekly reminder deferred** (CHEESE-12), past 1.0.0 since 2026-10-28;
+  Settings row shown disabled.
+- **Photos scrapped** (Tim, 2026-10-28): `TastingNote.photoUrl` was
+  modelled in the handoff but never got a picker or a view, and the
+  feature is out of scope for good, not deferred. CHEESE-82 removed the
+  field, column (schema v5) and schema entry; `fromJson` ignores the key
+  from older server rows. Store copy and screenshots must never
+  mention photos or CSV export (the latter dropped 2026-10-14).
 - **Portrait-only phone UI**; English only.
 - Tests are behaviour-level widget tests with an in-memory drift DB.
 - **Riverpod 3 does not export `Override`**, so helpers cannot take a
@@ -930,3 +1022,85 @@ Decided 2026-09-05 during CHEESE-1; reasoning in `docs/CHEESE-1-decomposition.md
   (package_info_plus 10.2.2) bundled. Then `bump-version.sh final` and the
   release PR into `main` (Tim merges); website PR #29 (policy) merges once
   0.3.0 is on `main`.
+- 2026-10-19: **v0.3.0 released.** `bump-version.sh final` → `0.3.0+27`
+  (`81d07ba`), release PR #72 merged into `main` (`795d289`), run
+  39204910237 (GitHub release with APK + AAB, Play internal upload); same
+  code as rc.11. Website PR #29 went live the same day: the policy at
+  `tkforgeworks.com/privacy/cheesy-scribe/` names Supabase and us-east-1,
+  Resend, the purge window and both deletion paths (PRIVACY.md checklist
+  ticked). `v0.3.0/main` deleted with the ruleset runbook; Dependabot #51
+  closed itself. CHEESE-11, 50, 57–68, FC-1..13, FU-1..6 and TKFW-83..85
+  marked ready-to-close (Tim closes). `docs/device-pass-0.3.0.md` records
+  the device pass. 0.3.0 stays on Play internal until the 0.2.0
+  closed-track review window ends (around 2026-11-01; promotion is
+  CHEESE-81).
+- 2026-10-28: **1.0.0 replanned** (Tim). The closed-test report produced
+  CHEESE-69–72 (ASO description, rendered store screenshots, "Share
+  Cheesy Scribe", floating feedback button), and the 2026-10-26 decision
+  that 1.0 launches on Google Play and the App Store together with Sign
+  in with Apple on every platform produced the iOS epic CHEESE-73
+  (74–80, with forge-core FC-14/15 → 0.2.0, forge-ui FU-7 → 0.3.0,
+  website TKFW-86/87). Split: **0.4.0** (`v0.4.0/main`, cut from `main` at
+  `795d289`) is the Android tester-feedback release on the closed track:
+  CHEESE-49 first-use tour, 71 Share (one tkforgeworks.com link for every
+  device, page TKFW-88; no store URL in the app), 72 feedback button
+  (relay `screen` field TKFW-89), 81 promote 0.3.0 to closed, 82 remove
+  `photoUrl`, Console-only 69 and 70, and Dependabot #73 bundled before
+  the final. **1.0.0** is the Apple epic plus CHEESE-46 and 52. Photos
+  scrapped outright; CHEESE-12 deferred past 1.0. iOS work builds on
+  Tim's M1 Air (8 GB: builds, signing, simulator and device runs only;
+  development stays on Linux) with `scripts/release/build-ios.sh` as the
+  gate before any macOS Actions run, and iOS CI only on release-branch
+  pushes or by hand, since macOS minutes cost ten times Linux ones
+  (CHEESE-74 has the four-PR split). Tim's new `cheesyscribe` domain has
+  no site yet (TKFW-90). Jira note: a `- [ ]` checklist line containing
+  backticks turns the whole list into literal text.
+- 2026-10-31: CHEESE-71 (Settings → "Share Cheesy Scribe", share_plus, PR
+  #76) and the website's share page + project page (TKFW-88) and relay
+  `screen` field (TKFW-89, one website PR #32) shipped together; the share
+  page fetches the app icon from this repo's `main` at build time
+  (`scripts/fetch-app-icons.mjs` there), so the brand art stays here.
+  CHEESE-72 added the floating feedback button and the `screen` field;
+  About needed a FAB slot in `ForgeAboutScreen`, opened as forge-ui FU-8,
+  shipped as `v0.2.1-rc.1` the same day and as the `v0.2.1` final that
+  evening (forge-ui PR #23), pinned here. Every Flutter repo got a
+  `.fvmrc` pinning 3.47.5 on its release branch (forge-core's
+  `v0.2.0/main` was cut from `main` for it).
+  Both tickets ran through the orchestrate skill; the ledger, briefs and
+  lessons under `.claude/orchestrator/` are committed as a distinct final
+  commit per ticket (Tim's call).
+- 2026-11-01: CHEESE-49 first-use tour. Tim's review of a screens page
+  and then a tour design page (both Claude artifacts) settled it: a
+  19-slide, four-chapter slide show (your first note, find your way
+  around, backup if you want it, tell us) of pictures of the real app
+  with highlights, Tim's copy in `tour_slides.dart`. `TourScreen`
+  (`/tour`, `lib/features/tour/`): Skip on every slide (Done on the
+  last), Back/Next, swipe, chapter dots, system back steps back and
+  closes on the first slide, "Write my first note" on the last pushes
+  `/notes/new`. Shown once to everyone, testers upgrading included:
+  `AppSettings.tourVersion` (local, never synced; text in the settings
+  table) below `TourScreen.version` opens it on launch, only when the
+  launch lands on `/notes` (`ScribeApp._maybeShowTour`); finishing,
+  skipping or backing out stores the version; raise the constant to show
+  a revised tour once more. Replay from Settings. The empty journal lost
+  its duplicate button and the CTA reads "New tasting note" everywhere
+  (criteria 7 and 8 added to the ticket).
+- 2026-11-02: `v0.4.0-rc.1` cut (CHEESE-49, 71, 72, 82; GitHub prerelease
+  and Play internal). A Codex review of v0.3.0..rc.1 produced CHEESE-83;
+  CHEESE-84 bundles Dependabot (85, 86 filed later in 0.4.0). Tim closed
+  49, 71, 72 and 82 on 2026-12-03.
+- 2026-12-04: CHEESE-83: settings updates are transactional, closing the
+  tour awaits its save (repeat closes ignored; a failed save still
+  closes, so the tour comes back next launch), and a Share that fails to
+  open shows `SettingsScreen.shareFailedMessage` (Tim's copy). The
+  `account-sign-out-unsynced` render scene fails on `v0.4.0/main` as well
+  (its Sign out button falls outside the viewport); the other 174 PNGs
+  were compared.
+- 2026-12-05/06: `v0.4.0-rc.2` (CHEESE-83, CHEESE-84 Dependabot bundle;
+  CHEESE-89 pointed Dependabot at `v0.4.0/main` through a PR straight
+  into `main`, then `main` merged back). CHEESE-86 added the Discord
+  `announce` job; `v0.4.0-rc.3` (run 47738331473) was its first live post.
+  0.4.0 close-out plan: Tim promotes 0.3.0 to the closed track
+  (CHEESE-81); offline-sync fixes CHEESE-87/88 joined 0.4.0; CHEESE-85
+  renders the store screenshots for CHEESE-70; CHEESE-69's listing text
+  drafted for Tim; then rc.4, device pass, final.

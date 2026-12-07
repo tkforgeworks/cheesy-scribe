@@ -26,8 +26,8 @@ class BackupStatusRow extends ConsumerWidget {
 
   static const notYet = 'Not backed up yet';
   static const offlineHint =
-      'Check your connection. Your changes are safe on this phone and go up '
-      'on the next try.';
+      'Check your connection. Your changes are safe on this phone; '
+      'tap Sync now or reopen the app to try again.';
   static const failedHint =
       'Something went wrong on the server side. Try again in a moment.';
   static const syncingHint = 'Talking to your account.';
@@ -86,7 +86,7 @@ class BackupStatusRow extends ConsumerWidget {
     };
     final lines = [
       hint,
-      if (status.phase != SyncPhase.idle && status.pending > 0)
+      if (status.phase != SyncPhase.syncing && status.pending > 0)
         pendingLine(status.pending),
     ];
 

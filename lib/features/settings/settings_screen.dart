@@ -11,6 +11,10 @@ import '../../data/models/models.dart';
 import '../../data/providers.dart';
 import '../account/account_screen.dart';
 import '../account/backup_status_row.dart';
+import '../feedback/feedback_client.dart';
+import '../feedback/feedback_fab.dart';
+import '../tour/tour_screen.dart';
+import 'share_app.dart';
 
 /// `/settings` (DESIGN_SPEC §6, CHEESE-31): mono-labelled groups of
 /// bordered cards. Theme and units persist through [AppSettings]; the
@@ -26,6 +30,34 @@ class SettingsScreen extends ConsumerWidget {
   static const signInTitle = 'Sign in to back up your notes';
   static const signInSubtitle =
       'Optional. Your notes stay on this phone either way.';
+
+  /// Replays the first-use tour (CHEESE-49).
+  static const tourRowKey = Key('settings-tour');
+  static const tourTitle = 'Take the tour again';
+
+  /// Share row (CHEESE-71).
+  static const shareRowKey = Key('settings-share-app');
+  static const shareTitle = 'Share Cheesy Scribe';
+  static const shareSubtitle = 'Send a friend the link.';
+
+  /// Shown when Android can't open the share sheet (CHEESE-83).
+  static const shareFailedMessage =
+      "Couldn't open the share menu. Try again in a moment.";
+
+  /// Awaited, so a share sheet that fails to open says so instead of
+  /// failing silently (CHEESE-83).
+  Future<void> _share(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(shareAppProvider)(
+        shareAppMessage,
+        subject: 'Cheesy Scribe',
+      );
+    } catch (e) {
+      debugPrint('Share: could not open the share sheet: $e');
+      messenger.showSnackBar(const SnackBar(content: Text(shareFailedMessage)));
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -44,6 +76,7 @@ class SettingsScreen extends ConsumerWidget {
     );
 
     return Scaffold(
+      floatingActionButton: const FeedbackFab(source: FeedbackSource.settings),
       appBar: AppBar(
         leading: IconButton(
           tooltip: 'Open menu',
@@ -57,7 +90,8 @@ class SettingsScreen extends ConsumerWidget {
           16,
           8,
           16,
-          32,
+          // 40 dp feedback button + 16 margin + room (CHEESE-72).
+          72,
         ).withNavBarInset(context),
         children: [
           ForgeSettingsGroup(
@@ -149,6 +183,24 @@ class SettingsScreen extends ConsumerWidget {
           ForgeSettingsGroup(
             label: 'About',
             children: [
+              ListTile(
+                key: tourRowKey,
+                leading: HeroIcon(
+                  HeroIcons.questionMarkCircle,
+                  color: x.textTertiary,
+                ),
+                title: const Text(tourTitle),
+                trailing: chevron,
+                onTap: () => context.push(TourScreen.path),
+              ),
+              ListTile(
+                key: shareRowKey,
+                leading: HeroIcon(HeroIcons.share, color: x.textTertiary),
+                title: const Text(shareTitle),
+                subtitle: const Text(shareSubtitle),
+                trailing: chevron,
+                onTap: () => _share(context, ref),
+              ),
               ListTile(
                 title: const Text('Version'),
                 trailing: ForgeMonoLabel(

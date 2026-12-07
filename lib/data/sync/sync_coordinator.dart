@@ -8,9 +8,10 @@ import 'sync_status.dart';
 
 /// Decides when a [SyncService] runs (CHEESE-62): once when created (app
 /// start or sign-in), when the app returns to the foreground, a short
-/// [debounce] after a local edit or deletion appears, and again after a
-/// failure with exponential backoff ([backoffStart], doubling to
-/// [backoffMax]). Never blocks the UI; the service is single-flight.
+/// [debounce] after a local edit or deletion appears, and again after an
+/// error with exponential backoff ([backoffStart], doubling to [backoffMax]).
+/// While offline, edits wait for a manual sync or the next foreground sync.
+/// Never blocks the UI; the service is single-flight.
 ///
 /// One coordinator per signed-in session: `syncCoordinatorProvider`
 /// creates it with the session's service and disposes it on sign-out.
@@ -46,6 +47,8 @@ class SyncCoordinator with WidgetsBindingObserver {
   Timer? _retryTimer;
   Duration _backoff = Duration.zero;
   bool _disposed = false;
+  bool _offline = false;
+  SyncPhase? _lastPhase;
 
   /// Loads the stored status, then runs the first sync.
   Future<void> start() async {
@@ -62,18 +65,29 @@ class SyncCoordinator with WidgetsBindingObserver {
   }
 
   void _scheduleSoon() {
-    if (_disposed) return;
+    if (_disposed || _offline) return;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(debounce, () => unawaited(service.sync()));
   }
 
+  /// Reacts to phase changes only: the service also emits when just the
+  /// live pending count moves (CHEESE-87), and treating that as a fresh
+  /// result would double the error backoff on every edit. Every attempt
+  /// passes through `syncing`, so two failures in a row still register.
   void _onStatus(SyncStatus status) {
-    if (_disposed) return;
+    if (_disposed || status.phase == _lastPhase) return;
+    _lastPhase = status.phase;
     switch (status.phase) {
       case SyncPhase.idle:
+        _offline = false;
         _backoff = Duration.zero;
         _retryTimer?.cancel();
-      case SyncPhase.offline || SyncPhase.error:
+      case SyncPhase.offline:
+        _offline = true;
+        _debounceTimer?.cancel();
+        _retryTimer?.cancel();
+      case SyncPhase.error:
+        _offline = false;
         _backoff = _backoff == Duration.zero
             ? backoffStart
             : Duration(
